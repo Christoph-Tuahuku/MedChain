@@ -19,7 +19,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
+      console.log("DEBUG: Getting user with ID:", userId);
       const user = await storage.getUser(userId);
+      console.log("DEBUG: User from database:", JSON.stringify(user, null, 2));
       res.json(user);
     } catch (error) {
       console.error("Error fetching user:", error);
@@ -107,6 +109,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error creating inventory record:", error);
       res.status(400).json({ message: "Invalid inventory data" });
+    }
+  });
+
+  // Add complete medicine stock (medicine + batch + inventory)
+  app.post("/api/inventory/add-stock", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const {
+        medicineName,
+        manufacturer,
+        dosage,
+        batchNumber,
+        quantity,
+        unitCost,
+        expiryDate,
+        location
+      } = req.body;
+
+      // Create or find medicine
+      let medicine = await storage.getMedicines().then(medicines => 
+        medicines.find(m => m.name === medicineName && m.manufacturer === manufacturer)
+      );
+      
+      if (!medicine) {
+        medicine = await storage.createMedicine({
+          name: medicineName,
+          manufacturer,
+          dosage: dosage || null,
+        });
+      }
+
+      // Create medicine batch
+      const batch = await storage.createMedicineBatch({
+        batchNumber,
+        medicineId: medicine.id,
+        expiryDate: new Date(expiryDate),
+        quantity: parseInt(quantity),
+        unitCost: parseFloat(unitCost),
+        supplierId: userId,
+      });
+
+      // Create inventory record
+      const inventory = await storage.createInventoryRecord({
+        batchId: batch.id,
+        ownerId: userId,
+        currentQuantity: parseInt(quantity),
+        location: location || null,
+      });
+
+      res.json({ medicine, batch, inventory });
+    } catch (error) {
+      console.error("Error adding stock:", error);
+      res.status(400).json({ message: "Failed to add stock", error: error.message });
     }
   });
 

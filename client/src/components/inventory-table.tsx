@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { useToast } from "@/hooks/use-toast";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { apiRequest } from "@/lib/queryClient";
@@ -7,6 +10,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
 import { 
   PillBottle, 
   QrCode, 
@@ -18,6 +24,20 @@ import {
   ChevronRight
 } from "lucide-react";
 
+// Form schema for adding stock
+const addStockSchema = z.object({
+  medicineName: z.string().min(1, "Medicine name is required"),
+  manufacturer: z.string().min(1, "Manufacturer is required"),
+  dosage: z.string().optional(),
+  batchNumber: z.string().min(1, "Batch number is required"),
+  quantity: z.string().min(1, "Quantity is required").refine(val => !isNaN(Number(val)) && Number(val) > 0, "Quantity must be a positive number"),
+  unitCost: z.string().min(1, "Unit cost is required").refine(val => !isNaN(Number(val)) && Number(val) > 0, "Unit cost must be a positive number"),
+  expiryDate: z.string().min(1, "Expiry date is required"),
+  location: z.string().optional(),
+});
+
+type AddStockForm = z.infer<typeof addStockSchema>;
+
 interface InventoryTableProps {
   showPagination?: boolean;
   limit?: number;
@@ -27,7 +47,22 @@ export default function InventoryTable({ showPagination = true, limit }: Invento
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [currentPage, setCurrentPage] = useState(1);
+  const [isAddStockOpen, setIsAddStockOpen] = useState(false);
   const itemsPerPage = limit || 10;
+
+  const form = useForm<AddStockForm>({
+    resolver: zodResolver(addStockSchema),
+    defaultValues: {
+      medicineName: "",
+      manufacturer: "",
+      dosage: "",
+      batchNumber: "",
+      quantity: "",
+      unitCost: "",
+      expiryDate: "",
+      location: "",
+    },
+  });
 
   const { data: inventory, isLoading, error } = useQuery({
     queryKey: ["/api/inventory"],
@@ -49,8 +84,8 @@ export default function InventoryTable({ showPagination = true, limit }: Invento
   }, [error, toast]);
 
   const addStockMutation = useMutation({
-    mutationFn: async (data: any) => {
-      await apiRequest("POST", "/api/inventory", data);
+    mutationFn: async (data: AddStockForm) => {
+      await apiRequest("POST", "/api/inventory/add-stock", data);
     },
     onSuccess: () => {
       toast({
@@ -58,6 +93,8 @@ export default function InventoryTable({ showPagination = true, limit }: Invento
         description: "Stock added successfully",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/inventory"] });
+      form.reset();
+      setIsAddStockOpen(false);
     },
     onError: (error) => {
       if (isUnauthorizedError(error as Error)) {
@@ -78,6 +115,10 @@ export default function InventoryTable({ showPagination = true, limit }: Invento
       });
     },
   });
+
+  const onSubmit = (data: AddStockForm) => {
+    addStockMutation.mutate(data);
+  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -166,14 +207,152 @@ export default function InventoryTable({ showPagination = true, limit }: Invento
             {limit ? "Inventory Overview" : "Inventory Management"}
           </CardTitle>
           <div className="flex items-center space-x-3">
-            <Button 
-              onClick={() => addStockMutation.mutate({})}
-              disabled={addStockMutation.isPending}
-              data-testid="button-add-stock"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Add Stock
-            </Button>
+            <Dialog open={isAddStockOpen} onOpenChange={setIsAddStockOpen}>
+              <DialogTrigger asChild>
+                <Button data-testid="button-add-stock">
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Stock
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-[600px]">
+                <DialogHeader>
+                  <DialogTitle>Add New Medicine Stock</DialogTitle>
+                </DialogHeader>
+                <Form {...form}>
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="medicineName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Medicine Name</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., Paracetamol 500mg" {...field} data-testid="input-medicine-name" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="manufacturer"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Manufacturer</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., Namibia Pharma Ltd" {...field} data-testid="input-manufacturer" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="dosage"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Dosage (Optional)</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., 500mg" {...field} data-testid="input-dosage" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="batchNumber"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Batch Number</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., PAR001" {...field} data-testid="input-batch-number" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="quantity"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Quantity</FormLabel>
+                            <FormControl>
+                              <Input type="number" placeholder="e.g., 1000" {...field} data-testid="input-quantity" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="unitCost"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Unit Cost (N$)</FormLabel>
+                            <FormControl>
+                              <Input type="number" step="0.01" placeholder="e.g., 5.50" {...field} data-testid="input-unit-cost" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={form.control}
+                        name="expiryDate"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Expiry Date</FormLabel>
+                            <FormControl>
+                              <Input type="date" {...field} data-testid="input-expiry-date" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="location"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Storage Location (Optional)</FormLabel>
+                            <FormControl>
+                              <Input placeholder="e.g., Warehouse A, Shelf 1" {...field} data-testid="input-location" />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <div className="flex justify-end space-x-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setIsAddStockOpen(false)}
+                        data-testid="button-cancel"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={addStockMutation.isPending}
+                        data-testid="button-submit-medicine"
+                      >
+                        {addStockMutation.isPending ? "Adding..." : "Add Stock"}
+                      </Button>
+                    </div>
+                  </form>
+                </Form>
+              </DialogContent>
+            </Dialog>
             <Button variant="outline" data-testid="button-export">
               <Download className="h-4 w-4 mr-2" />
               Export

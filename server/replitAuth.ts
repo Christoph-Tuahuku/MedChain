@@ -57,13 +57,18 @@ function updateUserSession(
 async function upsertUser(
   claims: any,
 ) {
-  await storage.upsertUser({
+  console.log("DEBUG: OIDC claims received:", JSON.stringify(claims, null, 2));
+  const userData = {
     id: claims["sub"],
     email: claims["email"],
     firstName: claims["first_name"],
     lastName: claims["last_name"],
     profileImageUrl: claims["profile_image_url"],
-  });
+    role: claims["role"] || "pharmacy", // Use role from claims or default to pharmacy
+  };
+  console.log("DEBUG: User data to upsert:", JSON.stringify(userData, null, 2));
+  const result = await storage.upsertUser(userData);
+  console.log("DEBUG: Upserted user result:", JSON.stringify(result, null, 2));
 }
 
 export async function setupAuth(app: Express) {
